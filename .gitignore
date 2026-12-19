@@ -1,0 +1,22 @@
+# Build outputs and local test artifacts
+/dist/
+/checks/
+/previews/
+*.exe
+*.pdb
+*.log
+/test-failure.txt
+/*.png
+
+# Local task data, attachments and settings
+/test-data/
+/files/
+tasks.json
+tasks.json.bak
+data-folder.txt
+YouduTodo.data-folder.txt
+
+# Local development settings
+.env
+.env.*
+/.vs/
