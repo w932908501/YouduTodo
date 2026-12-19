@@ -224,6 +224,7 @@ partial class PanelWindow {
         File.WriteAllText(Path.Combine(oldFiles,attachment),"附件内容");
         var previous=new State{WalkMinutes=40};
         Store.Save(previous,oldData);
+        File.Copy(oldData,oldData+".bak");
         previous.Items.Add(new Item{Title="旧版待办",Files={attachment}});
         Store.Save(previous,oldData);
 
@@ -237,14 +238,14 @@ partial class PanelWindow {
         var migrated=Store.Load(newData);
         Assert(migrated.Items.Single().Title=="旧版待办"&&migrated.WalkMinutes==40&&
             File.ReadAllBytes(newData).SequenceEqual(File.ReadAllBytes(oldData)),"copies existing tasks and settings");
-        Assert(File.ReadAllBytes(newData+".bak").SequenceEqual(File.ReadAllBytes(oldData+".bak"))&&
+        Assert(!File.Exists(newData+".bak")&&File.Exists(oldData+".bak")&&
             File.ReadAllText(Path.Combine(target,"files",migrated.Items.Single().Files.Single()))=="附件内容",
-            "copies the backup and attachment");
+            "copies attachments without migrating the old backup");
         migrated.Items[0].Title="新版待办";
         Store.Save(migrated,newData);
         Store.PrepareDirectory(target);
-        Assert(Store.Load(newData).Items.Single().Title=="新版待办"&&Store.Load(oldData).Items.Single().Title=="旧版待办",
-            "later starts keep the new profile and preserve legacy files");
+        Assert(Store.Load(newData).Items.Single().Title=="新版待办"&&Store.Load(oldData).Items.Single().Title=="旧版待办"&&
+            !File.Exists(newData+".bak"),"saving twice keeps the current data without creating a backup");
         string fresh=Path.Combine(root,"new-user","YouduTodo");
         Store.PrepareDirectory(fresh);
         Assert(Directory.Exists(fresh)&&!File.Exists(Path.Combine(fresh,"tasks.json")),"a new user starts with an empty data directory");
@@ -255,6 +256,7 @@ partial class PanelWindow {
         string initialAttachment=Path.Combine(Store.Folder,attachment);
         File.WriteAllText(initialAttachment,"附件内容");
         Store.Save(previous,Store.Data);
+        File.Copy(Store.Data,Store.Data+".bak");
         Store.Save(migrated,Store.Data);
         string custom=Directory.CreateDirectory(Path.Combine(root,"自定义")).FullName;
         File.WriteAllText(Path.Combine(custom,"其他文件.txt"),"保留");
@@ -267,7 +269,7 @@ partial class PanelWindow {
         Store.ChangeDirectory(custom,migrated);
         Store.InitializeDirectory();
         Assert(Store.Dir==custom&&Store.Load(Store.Data).Items.Single().Title=="新版待办"&&
-            Store.Load(Store.Data+".bak").Items.Single().Title=="旧版待办"&&
+            !File.Exists(Store.Data+".bak")&&
             File.ReadAllText(Path.Combine(Store.Folder,attachment))=="附件内容"&&
             File.ReadAllText(Path.Combine(custom,"其他文件.txt"))=="保留","switches and remembers the custom directory");
         bool refused=false;
@@ -662,7 +664,7 @@ partial class PanelWindow {
         Store.Save(copy,Store.Data);
         copy.Items.Clear();
         Store.Save(copy,Store.Data);
-        Assert(Store.Load(Store.Data+".bak").Items.Count==7&&Store.Load(Store.Data).Items.Count==0,"backup and replace");
+        Assert(!File.Exists(Store.Data+".bak")&&Store.Load(Store.Data).Items.Count==0,"replace data without creating a backup");
         Assert(themeOrder.Length==7&&themes.Count(p=>p!=null)==7,"seven themes are available");
         for(int k=0;k<themes.Length;k++){
             copy.Theme=k;

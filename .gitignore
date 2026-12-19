@@ -12,7 +12,7 @@
 /test-data/
 /files/
 tasks.json
-tasks.json.bak
+tasks.json.*
 data-folder.txt
 YouduTodo.data-folder.txt
 

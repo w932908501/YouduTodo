@@ -142,7 +142,7 @@ public class Store {
     internal static void ChangeDirectory(string destination,State state){
         destination=Path.GetFullPath(destination);
         if(String.Equals(destination.TrimEnd('\\'),Dir.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase))return;
-        string[] names={"tasks.json","tasks.json.bak","files"};
+        string[] names={"tasks.json","files"};
         if(names.Select(name=>Path.Combine(destination,name)).Any(path=>File.Exists(path)||Directory.Exists(path)))
             throw new IOException("所选文件夹已有同名数据或附件目录。请另选一个文件夹，或在其中新建文件夹。");
 
@@ -150,7 +150,7 @@ public class Store {
         Directory.CreateDirectory(staging);
         var published=new List<string>();
         try{
-            CopyProfile(Dir,staging,false);
+            CopyAttachments(Dir,staging);
             File.WriteAllText(Path.Combine(staging,"tasks.json"),Json().Serialize(state));
             foreach(string name in names){
                 string source=Path.Combine(staging,name),target=Path.Combine(destination,name);
@@ -159,7 +159,7 @@ public class Store {
                 else continue;
                 published.Add(name);
             }
-            WriteAtomically(LocationFile,destination,null);
+            WriteAtomically(LocationFile,destination);
             directory=destination;
         }catch{
             foreach(string name in published){
@@ -189,20 +189,16 @@ public class Store {
         string staging=Path.Combine(parent,"."+Path.GetRandomFileName().Substring(0,8));
         Directory.CreateDirectory(staging);
         try{
-            CopyProfile(legacy,staging,true);
+            string oldData=Path.Combine(legacy,"tasks.json");
+            if(File.Exists(oldData))File.Copy(oldData,Path.Combine(staging,"tasks.json"));
+            CopyAttachments(legacy,staging);
             // Publish the directory only after all files have been copied.
             Directory.Move(staging,destination);
         }finally{
             if(Directory.Exists(staging))Directory.Delete(staging,true);
         }
     }
-    static void CopyProfile(string origin,string destination,bool includeCurrent){
-        foreach(string source in Directory.EnumerateFiles(origin)){
-            string name=Path.GetFileName(source);
-            if(String.Equals(name,"tasks.json.bak",StringComparison.OrdinalIgnoreCase)||
-                (includeCurrent&&String.Equals(name,"tasks.json",StringComparison.OrdinalIgnoreCase)))
-                File.Copy(source,Path.Combine(destination,name));
-        }
+    static void CopyAttachments(string origin,string destination){
         string attachments=Path.Combine(origin,"files");
         if(!Directory.Exists(attachments))return;
         string copiedFiles=Directory.CreateDirectory(Path.Combine(destination,"files")).FullName;
@@ -223,13 +219,13 @@ public class Store {
         return s;
     }
     public static void Save(State s,string file){
-        WriteAtomically(file,Json().Serialize(s),file+".bak");
+        WriteAtomically(file,Json().Serialize(s));
     }
-    static void WriteAtomically(string file,string content,string backup){
+    static void WriteAtomically(string file,string content){
         var tmp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
             File.WriteAllText(tmp,content);
-            if(File.Exists(file))File.Replace(tmp,file,backup);
+            if(File.Exists(file))File.Replace(tmp,file,null);
             else File.Move(tmp,file);
         }finally{
             if(File.Exists(tmp))File.Delete(tmp);
