@@ -1,5 +1,7 @@
 # 有度待办 · 基础版
 
+**[下载 Windows 版 YouduTodo.exe](https://github.com/w932908501/YouduTodo/releases/latest/download/YouduTodo.exe)**
+
 本版适用于带 .NET Framework 4.8 的 Windows 10 / 11。先完全退出旧版（点击叉号或在托盘菜单中选择退出），再双击新版的“有度待办.exe”。
 
 ## 健康提醒
