@@ -562,7 +562,21 @@ partial class PanelWindow {
         Assert(SnapEdge(area,leftWindow,new System.Drawing.Point(1100,100),1)==DockEdge.Left,"left edge magnet");
         Assert(SnapEdge(area,rightWindow,new System.Drawing.Point(2000,100),1)==DockEdge.Right,"right edge magnet");
         Assert(SnapEdge(area,middleWindow,new System.Drawing.Point(1600,2),1)==DockEdge.Top,"top edge magnet");
-        Assert(SnapEdge(area,middleWindow,new System.Drawing.Point(1600,56),1)==DockEdge.None,"floating when moved to center");
+        Assert(SnapEdge(area,middleWindow,new System.Drawing.Point(1600,96),1,new Vector(100,5))==DockEdge.None,
+            "moving across the desktop does not snap to the nearby top edge");
+        Assert(SnapEdge(area,middleWindow,new System.Drawing.Point(1600,96),1,new Vector(0,-45))==DockEdge.Top,
+            "top snaps before touching the edge");
+        var nearLeft=new System.Drawing.Rectangle(1064,0,396,700);
+        var nearRight=new System.Drawing.Rectangle(1820,0,396,700);
+        Assert(SnapEdge(area,nearLeft,new System.Drawing.Point(1180,48),1,new Vector(-300,0))==DockEdge.Left,
+            "left snaps at a 64 DIP gap even with the window top aligned");
+        Assert(SnapEdge(area,nearRight,new System.Drawing.Point(1910,48),1,new Vector(300,0))==DockEdge.Right,
+            "right snaps at a 64 DIP gap even with the window top aligned");
+        nearLeft.X=1100;
+        Assert(SnapEdge(area,nearLeft,new System.Drawing.Point(1220,90),.625,new Vector(-200,0))==DockEdge.Left,
+            "snap distance scales with monitor DPI");
+        Assert(SnapEdge(area,nearLeft,new System.Drawing.Point(1220,90),1,new Vector(-200,0))==DockEdge.None,
+            "release beyond snapping distance stays floating");
         var panelSize=new Size(396,550);
         Assert(PlacePanel(new Rect(1000,0,1280,800),panelSize,DockEdge.Right,125,new Point()).Top==125,
             "right panel can be vertically centered");
@@ -621,6 +635,21 @@ partial class PanelWindow {
     }
     void Test(){
         File.WriteAllText("test.log","");
+#if LOW_MEMORY
+        Assert(RenderOptions.ProcessRenderMode==System.Windows.Interop.RenderMode.SoftwareOnly,"low memory rendering mode");
+#endif
+        var morning=DateTime.Today.AddHours(9);
+        var later=morning.AddMinutes(1).AddSeconds(1);
+        var scheduled=new Item{Title="定时测试",Due=Day(0),Time="09:01"};
+        state.Items.Add(scheduled);
+        Assert(!NeedsClockRefresh(morning.AddMinutes(-1),morning),"idle minute keeps the current view");
+        Assert(NeedsClockRefresh(morning,later)&&NeedsClockRefresh(later,morning),"due time and clock rollback");
+        scheduled.Subs.Add(scheduled.NewSub("子项"));scheduled.Time="";
+        Assert(NeedsClockRefresh(morning,later),"timed child becomes overdue");
+        scheduled.Subs[0].Done=true;
+        Assert(!NeedsClockRefresh(morning,later),"completed child needs no refresh");
+        state.Items.Remove(scheduled);
+        Assert(NeedsClockRefresh(morning,morning.AddDays(1)),"next day always updates calendar and repeats");
         var monthly=new Item{Title="月度总结",Due="2027-01-31",Repeat=2,Anchor=31,Lead=3};
         monthly.Time="23:59";
         var child=monthly.NewSub();

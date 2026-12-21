@@ -1,4 +1,4 @@
-param([switch]$TestBuild, [string]$OutputPath = 'dist\YouduTodo.exe')
+param([switch]$TestBuild, [string]$OutputPath = 'dist\YouduTodo.exe', [switch]$LowMemory)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $fx="$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319"
@@ -8,6 +8,7 @@ $refs += @('Foundation','Storage','Graphics','Media','Globalization' | ForEach-O
 if(!(Test-Path dist)){New-Item -ItemType Directory dist | Out-Null}
 if(!(Test-Path youdu.ico)){ & .\icon.ps1 }
 $out=$OutputPath
+if($LowMemory){ $refs+='/define:LOW_MEMORY' }
 if($TestBuild){ $refs+='/define:SELFTEST'; $out='YouduTodo.Tests.exe' }
 & "$fx\csc.exe" /nologo /target:winexe /optimize+ /codepage:65001 "/out:$out" /win32icon:youdu.ico @refs src\*.cs
 if ($LASTEXITCODE) {throw 'Build failed'}

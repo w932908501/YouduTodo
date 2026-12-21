@@ -15,12 +15,13 @@ partial class PanelWindow {
         double natural=Math.Min(280,Height*.20);
         return Math.Round(Math.Min(max,Math.Max(60,requested==0?natural:requested)));
     }
-    Thumb ChartGrip(){
-        var grip=new Thumb{Height=16,Cursor=Cursors.SizeNS,Foreground=muted,ToolTip="上下拖动调整显示区域，双击恢复默认高度",
-            Template=(ControlTemplate)XamlReader.Parse(
+    static readonly ControlTemplate chartGripTemplate=(ControlTemplate)XamlReader.Parse(
             @"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Thumb'>
                 <Grid Background='Transparent'><Border Width='48' Height='4' CornerRadius='2' Opacity='.65' Background='{TemplateBinding Foreground}'/></Grid>
-              </ControlTemplate>")};
+              </ControlTemplate>");
+    Thumb ChartGrip(){
+        var grip=new Thumb{Height=16,Cursor=Cursors.SizeNS,Foreground=muted,ToolTip="上下拖动调整显示区域，双击恢复默认高度",
+            Template=chartGripTemplate};
         grip.MouseEnter+=delegate{grip.Foreground=red;};
         grip.MouseLeave+=delegate{grip.Foreground=muted;};
         grip.DragDelta+=(s,e)=>{

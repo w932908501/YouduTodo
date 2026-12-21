@@ -36,13 +36,25 @@ partial class PanelWindow {
         if(top<Math.Min(left,right))return DockEdge.Top;
         return left<=right?DockEdge.Left:DockEdge.Right;
     }
-    static DockEdge SnapEdge(Drawing.Rectangle screen,Drawing.Rectangle window,Drawing.Point pointer,double toDip){
-        double threshold=24/toDip;
-        var edge=NearestEdge(Math.Abs(pointer.X-screen.Left),Math.Abs(pointer.X-(screen.Right-1)),
-            Math.Abs(pointer.Y-screen.Top),threshold);
-        if(edge!=DockEdge.None)return edge;
-        return NearestEdge(Math.Abs(window.Left-screen.Left),Math.Abs(window.Right-screen.Right),
-            Math.Abs(window.Top-screen.Top),threshold);
+    static DockEdge SnapEdge(Drawing.Rectangle screen,Drawing.Rectangle window,Drawing.Point pointer,double toDip,Vector? drag=null){
+        const double pointerDistance=24, windowDistance=72;
+        var pointerEdge=NearestEdge(Math.Abs(pointer.X-screen.Left),Math.Abs(pointer.X-(screen.Right-1)),
+            Math.Abs(pointer.Y-screen.Top),pointerDistance/toDip);
+        if(pointerEdge!=DockEdge.None)return pointerEdge;
+
+        // Ignore edges parallel to the drag so a full-height panel can be pulled into the center.
+        double left=Math.Max(0,window.Left-screen.Left);
+        double right=Math.Max(0,screen.Right-window.Right);
+        double top=Math.Max(0,window.Top-screen.Top);
+        if(drag.HasValue){
+            var move=drag.Value;
+            double horizontal=Math.Max(4,Math.Abs(move.Y)/4);
+            double vertical=Math.Max(4,Math.Abs(move.X)/4);
+            if(move.X>-horizontal)left=double.PositiveInfinity;
+            if(move.X<horizontal)right=double.PositiveInfinity;
+            if(move.Y>-vertical)top=double.PositiveInfinity;
+        }
+        return NearestEdge(left,right,top,windowDistance/toDip);
     }
     static Rect PlacePanel(Rect area,Size size,DockEdge edge,double offset,Point floating){
         double x=area.Left,y=area.Top;
@@ -91,18 +103,21 @@ partial class PanelWindow {
             panelGesture=false;
             if(!moved)return;
             if(e.Canceled){Place();return;}
-            FinishPanelMove(Forms.Cursor.Position);
+            var pointer=Forms.Cursor.Position;
+            var scale=PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice;
+            var drag=new Vector((pointer.X-pointerStart.X)*scale.M11,(pointer.Y-pointerStart.Y)*scale.M22);
+            FinishPanelMove(pointer,drag);
         };
         return grip;
     }
-    void FinishPanelMove(Drawing.Point pointer){
+    void FinishPanelMove(Drawing.Point pointer,Vector? drag=null){
         var screen=Forms.Screen.FromPoint(pointer);
         var transform=PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice;
         var window=Drawing.Rectangle.FromLTRB(
             (int)Math.Round(Left/transform.M11),(int)Math.Round(Top/transform.M22),
             (int)Math.Round((Left+Width)/transform.M11),(int)Math.Round((Top+Height)/transform.M22));
         var area=screen.Primary?WorkArea():screen.WorkingArea;
-        var edge=SnapEdge(area,window,pointer,transform.M11);
+        var edge=SnapEdge(area,window,pointer,transform.M11,drag);
         state.MonitorName=screen.DeviceName;
         state.Floating=edge==DockEdge.None;
         state.Fixed=false;

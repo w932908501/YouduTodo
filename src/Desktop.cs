@@ -25,6 +25,10 @@ partial class PanelWindow : Window {
         using(var single=new Mutex(true,test?"YouduTodoTest":"YouduTodoDesktopV1",out first)){
             if(!first){PostMessage(new IntPtr(0xffff),Wake,IntPtr.Zero,IntPtr.Zero);return 0;}
             try{
+#if LOW_MEMORY
+                // Avoid initializing the GPU rendering stack for this small desktop panel.
+                RenderOptions.ProcessRenderMode=RenderMode.SoftwareOnly;
+#endif
                 var app=new Application();
                 var w=new PanelWindow(test,smoke);
 #if SELFTEST
@@ -89,7 +93,7 @@ partial class PanelWindow : Window {
             HwndSource.FromHwnd(handle).AddHook(Hook);
         };
         Loaded+=delegate{
-            Place();Draw();outside=DateTime.Now.AddSeconds(1);timer.Start();
+            Place();outside=DateTime.Now.AddSeconds(1);timer.Start();
         };
         timer.Tick+=Tick;
         SizeChanged+=(s,e)=>{
@@ -217,16 +221,37 @@ partial class PanelWindow : Window {
         if(edge==DockEdge.Top)return pointer.Y<6;
         return edge==DockEdge.Left?pointer.X<6:pointer.X>=size.Width-6;
     }
+    static bool DeadlineChanged(Item task,DateTime before,DateTime now){
+        if(task.Done||task.Time=="")return false;
+        var end=task.End();
+        return (before>end)!=(now>end);
+    }
+    bool NeedsClockRefresh(DateTime before,DateTime now){
+        // Day changes also affect the chart, relative dates, visibility and repeats.
+        if(before.Date!=now.Date)return true;
+        foreach(var task in state.Items){
+            if(DeadlineChanged(task,before,now))return true;
+            foreach(var child in task.Subs)
+                if(DeadlineChanged(child,before,now))return true;
+        }
+        return false;
+    }
+    void RefreshClock(DateTime now){
+        if(now.Date==refreshAt.Date&&now.Hour==refreshAt.Hour&&now.Minute==refreshAt.Minute)return;
+        if(panelGesture||OwnedWindows.Count!=0||menuOpen())return;
+        bool changed=NeedsClockRefresh(refreshAt,now);
+        bool newDay=now.Date!=refreshAt.Date;
+        refreshAt=now;
+        if(!changed)return;
+        int previousCount=state.Items.Count;
+        if(newDay)state.Advance();
+        Draw();
+        if(previousCount!=state.Items.Count)Save();
+    }
     void Tick(object sender,EventArgs e){
         HealthTick();
         var now=DateTime.Now;
-        if(now.Date!=refreshAt.Date||now.Minute!=refreshAt.Minute||now.Hour!=refreshAt.Hour){
-            refreshAt=now;
-            if(OwnedWindows.Count==0&&!panelGesture&&!menuOpen()){
-                var n=state.Items.Count;state.Advance();Draw();if(n!=state.Items.Count)Save();
-            }
-            else refreshAt=DateTime.MinValue;
-        }
+        RefreshClock(now);
         if(state.Fixed||state.Floating||panelGesture||!IsVisible||sliding)return;
         var p=PointFromScreen(new Point(Forms.Cursor.Position.X,Forms.Cursor.Position.Y));
         bool inside=InPanel(p,new Size(Width,Height),Edge,hidden);
