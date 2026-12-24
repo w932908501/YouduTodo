@@ -49,7 +49,7 @@ partial class PanelWindow {
         });
         var home=RailButton("\uE9D5","返回待办清单",()=>{filter=0;Draw(true);},true);
         var calendar=RailButton("\uE787",state.Chart?"收起周期视图":"展开周期视图",ToggleChart);
-        var countdown=RailButton("\uE916","倒计时",ShowCountdownSettings);
+        var countdown=RailButton("\uE916","专注时间",ShowCountdownSettings);
         var health=RailButton("\uEB51","健康提醒",ShowHealthSettings);
         Button palette=null;
         palette=RailButton("\uE790","切换主题",()=>ChooseTheme(palette));
@@ -91,7 +91,9 @@ partial class PanelWindow {
         filterButton.Background=Brushes.Transparent;
         filterButton.FontSize=f-1;
         filterButton.Height=29;
-        var listTitle=Bar(null,Heading("待办清单",f+3),filterButton);
+        var workHistory=Btn("专注记录",ShowWorkTimeline,red,tint,"查看每天的专注统计和时间轴",Math.Min(f-1,14));
+        workHistory.Padding=new Thickness(8,3,8,3);
+        var listTitle=Bar(null,Row(Heading("待办清单",f+3),MarginOf(workHistory,8)),filterButton);
         var chart=Col(Chart());
         if(state.Chart)chart.Children.Add(ChartGrip());
         var timelinePanel=new Border{Background=timeline,Child=chart,BorderBrush=line,
@@ -114,7 +116,7 @@ partial class PanelWindow {
         DockPanel.SetDock(header,Dock.Top);
         layout.Children.Add(header);
         status=Txt("●  已保存",f-3,good);
-        var footer=Bar(null,null,Row(status,Edge==DockEdge.Right?(UIElement)new Border{Width=12}:PanelResizeHandle()));
+        var footer=Bar(null,WorkTimerFooter(),Row(status,Edge==DockEdge.Right?(UIElement)new Border{Width=12}:PanelResizeHandle()));
         footer.MinHeight=24;
         var bottom=new Border{Child=footer,BorderBrush=line,BorderThickness=new Thickness(0,1,0,0)};
         DockPanel.SetDock(bottom,Dock.Bottom);
@@ -193,6 +195,7 @@ partial class PanelWindow {
         lead.Children.Add(Check(t,null));
         var title=new DockPanel();
         var tags=Row();
+        tags.Children.Add(TaskTimer(t,null));
         if(t.Category!=""){
             var accent=CategoryColor(t.Category);
             bool colored=state.Theme==State.Pine&&accent!=barColor;
@@ -243,7 +246,8 @@ partial class PanelWindow {
                 if(sub.Done)text.TextDecorations=TextDecorations.Strikethrough;
                 string date=sub.Due==""?"":Item.Parse(sub.Due).ToString("M/d")+" "+sub.Time;
                 var branch=new Border{Height=1,Width=10,Background=line,VerticalAlignment=VerticalAlignment.Center};
-                children.Children.Add(MarginOf(Bar(Row(branch,Check(sub,t)),MarginOf(text,3,0,4),Link(date,()=>Edit(sub,t),f-3,sub.Late()?deadline:muted)),0,2,0,2));
+                var actions=Row(TaskTimer(sub,t),Link(date,()=>Edit(sub,t),f-3,sub.Late()?deadline:muted));
+                children.Children.Add(MarginOf(Bar(Row(branch,Check(sub,t)),MarginOf(text,3,0,4),actions),0,2,0,2));
             }
             if(!t.Done){
                 var add=Btn("＋ 添加子事项",()=>Edit(null,t),red,null,null,f-2);
@@ -257,6 +261,7 @@ partial class PanelWindow {
     Button Check(Item x,Item parent){
         var b=Glyph("",x.Done?"恢复":"标记完成",()=>{
             x.Done=!x.Done;
+            if(x.Done)StopTimingFor(x);
             if(parent==null)x.Fold=x.Done;
             else if(!x.Done){parent.Done=false;parent.Fold=false;}
             else if(parent.Subs.All(a=>a.Done))parent.Fold=true;

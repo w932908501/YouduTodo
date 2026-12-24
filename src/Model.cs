@@ -7,6 +7,7 @@ using System.Web.Script.Serialization;
 
 public class Item {
     public string Title="", Start=Day(DateTime.Today), Due="", Time="", Place="", Note="", Category="工作";
+    public string TimerId="";
     public bool Done, Pin, Fold;
     public int Repeat, Lead, Anchor, Weekdays;
     public List<string> Files=new List<string>();
@@ -61,6 +62,7 @@ public class Item {
     }
     public Item Next(){
         Item n=Store.Clone(this);
+        n.ClearTimerIds();
         DateTime next=NextDate();
         var shift=next-Parse(Due);
         n.Done=n.Fold=false;
@@ -72,6 +74,10 @@ public class Item {
             if(s.Due!="")s.Due=Day(Parse(s.Due)+shift);
         }
         return n;
+    }
+    public void ClearTimerIds(){
+        TimerId="";
+        foreach(var sub in Subs)sub.ClearTimerIds();
     }
     public void Validate(bool child){
         if(String.IsNullOrWhiteSpace(Title)||Note==null||Place==null||Category==null||Files==null||Subs==null||
@@ -95,6 +101,7 @@ public class State {
     public int WalkMinutes=30, WaterMinutes=90;
     public bool HealthEnabled=true;
     public List<Item> Items=new List<Item>();
+    public WorkLog Timing=new WorkLog();
     public void Advance(){
         foreach(var t in Items.Where(x=>x.Repeat!=0).ToArray()){
             var cur=t;
@@ -216,6 +223,7 @@ public class Store {
         if(s.Theme==2)s.Theme=State.Pine;
         if(s.Theme==5)s.Theme=7;
         foreach(var t in s.Items)t.Validate(false);
+        if(s.Timing==null||!s.Timing.IsValid())throw new InvalidDataException("计时记录无效");
         return s;
     }
     public static void Save(State s,string file){

@@ -11,13 +11,14 @@ using Microsoft.Win32;
 using Forms=System.Windows.Forms;
 
 partial class PanelWindow {
-    Window Dialog(string title,StackPanel body,FrameworkElement bottom,double height){
+    Window Dialog(string title,StackPanel body,FrameworkElement bottom,double height,FrameworkElement top=null){
         var w=new Window{Title=title,Width=Math.Max(380,Width-8),Height=Math.Min(height,Height-12),Background=bg,
             FontFamily=FontFamily,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,Owner=this,
             Topmost=true,WindowStartupLocation=WindowStartupLocation.CenterOwner,UseLayoutRounding=true};
         var header=Bar(null,Txt(title,f+2,ink,true),Glyph("\uE8BB","关闭",w.Close));
         header.MouseLeftButtonDown+=delegate{w.DragMove();};
         var root=new DockPanel();DockPanel.SetDock(header,Dock.Top);root.Children.Add(MarginOf(header,4,0,0,10));
+        if(top!=null){DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);}
         if(bottom!=null){DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(MarginOf(bottom,0,12));}
         root.Children.Add(Scroll(MarginOf(body,1,0,5,0)));w.Content=Box(root,bg,14,0,true);
         w.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape)w.Close();};
@@ -156,6 +157,7 @@ partial class PanelWindow {
         };
         var del=Btn("删除",delegate{
             if(MessageBox.Show(w,"删除这项任务及其子事项？","确认删除",MessageBoxButton.YesNo)==MessageBoxResult.Yes){
+                StopTimingFor(original);
                 group.Remove(original);w.Close();Refresh();
             }
         },Brushes.White,B(DarkTheme?"A4434E":"CE2828"));
@@ -195,6 +197,7 @@ partial class PanelWindow {
                     if(dlg.ShowDialog(w)!=true)return;
                     try{
                         var data=Store.Load(dlg.FileName);
+                        foreach(var item in data.Items)item.ClearTimerIds();
                         if(MessageBox.Show(w,"将 "+data.Items.Count+" 项任务添加到现有清单？\n如有附件，请将备份中的 files 文件夹合并至数据目录。","导入",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
                         state.Items.AddRange(data.Items);apply();
                     }catch(Exception ex){MessageBox.Show(w,ex.Message,"导入失败");}

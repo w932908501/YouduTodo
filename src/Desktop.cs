@@ -25,10 +25,8 @@ partial class PanelWindow : Window {
         using(var single=new Mutex(true,test?"YouduTodoTest":"YouduTodoDesktopV1",out first)){
             if(!first){PostMessage(new IntPtr(0xffff),Wake,IntPtr.Zero,IntPtr.Zero);return 0;}
             try{
-#if LOW_MEMORY
                 // Avoid initializing the GPU rendering stack for this small desktop panel.
                 RenderOptions.ProcessRenderMode=RenderMode.SoftwareOnly;
-#endif
                 var app=new Application();
                 var w=new PanelWindow(test,smoke);
 #if SELFTEST
@@ -36,6 +34,7 @@ partial class PanelWindow : Window {
                 if(args.Contains("--weeks")){w.WeekTests();return 0;}
                 if(args.Contains("--entry")){w.EntryTests();return 0;}
                 if(args.Contains("--health")){w.TestHealth();return 0;}
+                if(args.Contains("--timing")){w.WorkTimingTests();return 0;}
                 if(args.Contains("--profile")){w.ProfileTests();return 0;}
                 if(smoke){app.ShutdownMode=ShutdownMode.OnExplicitShutdown;w.Loaded+=delegate{w.Smoke();};return app.Run(w);}
                 if(test){w.Test();return 0;}
@@ -74,6 +73,8 @@ partial class PanelWindow : Window {
         if(!test)Store.InitializeDirectory();
         state=test||!File.Exists(Store.Data)?new State():Store.Load(Store.Data);
         int originalCount=state.Items.Count;
+        bool recoveredCountdown=state.Timing.Active!=null&&state.Timing.Active.PlannedEndUtc>0&&
+            state.Timing.Stop(DateTime.UtcNow.Ticks);
         state.Advance();
         Title=Brand.FullName;FontFamily=new FontFamily("Microsoft YaHei UI, Microsoft YaHei");
         Language=System.Windows.Markup.XmlLanguage.GetLanguage("zh-CN");
@@ -87,7 +88,7 @@ partial class PanelWindow : Window {
         Left=SystemParameters.WorkArea.Right-Width;Top=SystemParameters.WorkArea.Top;
         if(test&&!smoke)return;
         Draw();
-        if(!File.Exists(Store.Data)||originalCount!=state.Items.Count)Save();
+        if(!File.Exists(Store.Data)||originalCount!=state.Items.Count||recoveredCountdown)Save();
         SourceInitialized+=delegate{
             handle=new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(handle).AddHook(Hook);
@@ -112,6 +113,7 @@ partial class PanelWindow : Window {
         menu.Items.Add("退出",null,(s,e)=>Close());tray.ContextMenuStrip=menu;
         Closing+=delegate{
             timer.Stop();
+            if(state.Timing.Stop(DateTime.UtcNow.Ticks))Save();
             CloseCountdownOnExit();DismissHealth();Unregister();
         };
         Closed+=delegate{tray.Dispose();};
@@ -250,6 +252,7 @@ partial class PanelWindow : Window {
     }
     void Tick(object sender,EventArgs e){
         HealthTick();
+        UpdateWorkTimer();
         var now=DateTime.Now;
         RefreshClock(now);
         if(state.Fixed||state.Floating||panelGesture||!IsVisible||sliding)return;

@@ -17,6 +17,151 @@ partial class PanelWindow {
             foreach(var item in Parts<T>(VisualTreeHelper.GetChild(root,i)))yield return item;
     }
     static void Tap(Button b){b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
+    void WorkTimingTests(){
+        Application.Current.ShutdownMode=ShutdownMode.OnExplicitShutdown;
+        File.WriteAllText("test.log","");
+        var day=DateTime.Today;
+        var nine=day.AddHours(9).ToUniversalTime();
+        var task=new Item{Title="写项目报告",Due=Item.Day(day),Repeat=1};
+        var child=task.NewSub("列提纲");
+        task.Subs.Add(child);
+        var boundaryLog=new WorkLog();
+        boundaryLog.Start(task,null,nine.Ticks);
+        Assert(!boundaryLog.OnDay(day,nine.AddSeconds(59).Ticks).Any(),"running segment under a minute is hidden");
+        Assert(boundaryLog.Stop(nine.AddMinutes(1).Ticks-1)&&boundaryLog.History.Count==0&&boundaryLog.Active==null,
+            "stopping just below one minute clears the timer without recording time");
+        var midnight=day.ToUniversalTime();
+        boundaryLog.Start(task,null,midnight.AddSeconds(-30).Ticks);
+        var exactlyOneMinute=midnight.AddSeconds(30);
+        boundaryLog.Stop(exactlyOneMinute.Ticks);
+        Assert(boundaryLog.History.Count==1,"exactly one minute is recorded");
+        boundaryLog.History.Add(new WorkSession{ItemId=task.TimerId,Title=task.Title,StartedUtc=nine.Ticks,
+            EndedUtc=nine.AddSeconds(59).Ticks});
+        Assert(boundaryLog.OnDay(day,nine.AddHours(1).Ticks).Single().Duration==TimeSpan.FromSeconds(30).Ticks&&
+            boundaryLog.OnDay(day.AddDays(-1),nine.Ticks).Single().Duration==TimeSpan.FromSeconds(30).Ticks,
+            "one-minute session keeps both dates while older short entries stay out of statistics");
+        var log=state.Timing;
+        log.Start(task,null,nine.Ticks);
+        Assert(log.IsRunning(task)&&log.History.Count==0,"parent timer starts");
+        log.Start(child,task,nine.AddMinutes(10).Ticks);
+        Assert(log.History.Single().EndedUtc==nine.AddMinutes(10).Ticks&&log.IsRunning(child),"switching closes previous timer");
+        Assert(log.IsRunning(Store.Clone(task).Subs[0]),"editor clone keeps running item identity");
+        var repeat=task.Next();
+        Assert(repeat.TimerId==""&&repeat.Subs[0].TimerId=="","recurring tasks start without old timing identity");
+        log.Stop(nine.AddMinutes(30).Ticks);
+        Assert(log.Active==null&&log.History.Count==2&&log.History[1].ParentTitle==task.Title,"stop stores parent name");
+        var late=day.AddDays(-1).AddHours(23).AddMinutes(50).ToUniversalTime();
+        log.Start(task,null,late.Ticks);
+        var afterMidnight=day.AddMinutes(12).ToUniversalTime();
+        log.Stop(afterMidnight.Ticks);
+        var yesterday=log.OnDay(day.AddDays(-1),nine.Ticks).Single();
+        var today=log.OnDay(day,nine.Ticks).First();
+        Assert(yesterday.EndsAtMidnight&&yesterday.ToUtc-yesterday.FromUtc==TimeSpan.FromMinutes(10).Ticks,
+            "cross-midnight session appears until midnight on previous date");
+        Assert(today.ToUtc-today.FromUtc==TimeSpan.FromMinutes(12).Ticks,"remaining time appears on second date");
+        var totals=DayWorkTotals(log.OnDay(day,nine.Ticks));
+        Assert(totals.Count==2&&totals.All(t=>t.Ticks==TimeSpan.FromMinutes(20+(t.Title==task.Title?2:0)).Ticks),
+            "daily total groups repeated segments and counts only time on the selected date");
+        long noon=day.AddHours(12).ToUniversalTime().Ticks;
+        var lunch=new WorkSlice{Session=log.History[0],FromUtc=noon-TimeSpan.FromMinutes(30).Ticks,
+            ToUtc=noon+TimeSpan.FromMinutes(15).Ticks};
+        var split=lunch.SplitAt(noon).ToArray();
+        Assert(split.Length==2&&split[0].ToUtc==noon&&split[1].FromUtc==noon&&
+            split.Sum(part=>part.Duration)==lunch.Duration,"splitting at noon preserves total duration");
+        lunch.ToUtc=noon;
+        Assert(lunch.SplitAt(noon).Count()==1,"a session ending at noon appears only in the morning");
+        lunch.Running=true;
+        split=lunch.SplitAt(noon).ToArray();
+        Assert(!split[0].Running&&split[1].Running&&split[1].FromUtc==noon&&split[1].Duration==0,
+            "a running session becomes active in the afternoon at noon");
+        state.Items.Add(task);
+        log.Start(child,task,Math.Max(day.ToUniversalTime().Ticks,DateTime.UtcNow.AddSeconds(-5).Ticks));
+        Store.Save(state,"timing.json");
+        var restored=Store.Load("timing.json");
+        Assert(restored.Timing.History.Count==3&&restored.Timing.IsRunning(restored.Items[0].Subs[0]),"timing round trip");
+        File.WriteAllText("legacy.json","{\"Version\":1,\"Items\":[]}");
+        Assert(Store.Load("legacy.json").Timing.History.Count==0,"old task data loads without a time log");
+        task.Repeat=0;
+        state.Fixed=false;Width=396;Height=740;
+        Draw();Left=-30000;Top=-30000;ShowActivated=false;Show();UpdateLayout();
+        Width=350;filter=4;Draw();UpdateLayout();
+        var narrowHistory=Parts<Button>(surface).Single(b=>Equals(b.Content,"专注记录"));
+        var narrowFilter=Parts<Button>(surface).Single(b=>Equals(b.Content,"7 天内到期  ﹀"));
+        Assert(narrowHistory.TranslatePoint(new Point(narrowHistory.ActualWidth,0),surface).X<=
+            narrowFilter.TranslatePoint(new Point(),surface).X,"history label fits beside the filter at minimum width");
+        Width=396;filter=0;Draw();UpdateLayout();
+        var timeline=Parts<Button>(surface).Single(b=>Equals(b.Content,"专注记录"));
+        Picture(surface,"work-history-entry.png");
+        Assert(Parts<Button>(surface).Any(b=>Equals(b.ToolTip,"结束专注")),"running child shows a stop button");
+        VisitDialog(()=>Tap(timeline),dialog=>{
+            Assert(dialog.Title=="专注记录"&&Parts<TextBlock>(dialog).Any(t=>t.Text=="写项目报告"),"timeline displays today's sessions");
+            Assert(Parts<TextBlock>(dialog).Any(t=>t.Text=="当日总用时")&&Parts<System.Windows.Shapes.Path>(dialog).Count(p=>p.Tag is WorkTotal)==2,
+                "daily chart displays one slice per timed task");
+            Picture(dialog,"timeline.png");
+            Tap(Parts<Button>(dialog).Single(b=>Equals(b.ToolTip,"前一天")));
+            Assert(Parts<TextBlock>(dialog).Any(t=>t.Text.EndsWith("24:00")),"previous day shows session up to midnight");
+            Assert(Parts<System.Windows.Shapes.Ellipse>(dialog).Count(e=>e.Tag is WorkTotal)==1,"one-task date displays a full ring");
+            Tap(Parts<Button>(dialog).Single(b=>Equals(b.Content,"今天")));
+            Tap(Parts<Button>(dialog).Single(b=>Equals(b.Content,"结束当前专注")));
+            Assert(log.Active==null,"stop from timeline");
+        });
+        UpdateLayout();
+        var taskTimer=Parts<Button>(surface).First(b=>Equals(b.ToolTip,"事项专注时间"));
+        VisitDialog(()=>Tap(taskTimer),dialog=>{
+            Assert(dialog.Title=="专注时间"&&Parts<TextBlock>(dialog).Any(t=>t.Text==task.Title),"task button opens its focus settings");
+        });
+        Assert(log.Active==null&&countdownWindow==null,"cancelling settings creates no session");
+        VisitDialog(()=>Tap(taskTimer),dialog=>{
+            Picture(dialog,"task-countdown-settings.png");
+            Tap(Parts<Button>(dialog).Single(b=>Equals(b.Content,"开始专注")));
+        });
+        Assert(!IsVisible&&countdownWindow.IsVisible&&log.IsRunning(task),"confirm starts a countdown linked to the task");
+        var popup=countdownWindow;
+        Picture(popup,"task-countdown.png");
+        Tap(Parts<Button>(popup).Single(b=>Equals(b.ToolTip,"暂停")));
+        Assert(log.Active==null,"pause closes the current active segment");
+        Tap(Parts<Button>(popup).Single(b=>Equals(b.ToolTip,"继续")));
+        Assert(log.IsRunning(task),"resume starts a new active segment");
+        popup.Close();
+        Assert(IsVisible&&log.Active==null,"closing countdown restores list and stops the work timer");
+        UpdateLayout();
+        log.Start(task,null,DateTime.UtcNow.AddSeconds(-4).Ticks);
+        Tap(Parts<Button>(surface).First(b=>Equals(b.ToolTip,"标记完成")));
+        Assert(task.Done&&log.Active==null,"marking a timed task complete ends its timer");
+        log.Start(child,task,DateTime.UtcNow.AddMinutes(-1).Ticks);
+        int count=log.History.Count;
+        StopTimingFor(task);
+        state.Items.Remove(task);
+        Assert(log.Active==null&&log.History.Count==count+1&&log.History.Last().Title==child.Title,
+            "removing a parent closes child timer and keeps the history");
+        var began=DateTime.UtcNow.AddMinutes(-2);
+        var deadline=began.AddMinutes(1);
+        log.Start(task,null,began.Ticks,deadline.Ticks);
+        log.Stop(DateTime.UtcNow.Ticks);
+        Assert(log.History.Last().EndedUtc==deadline.Ticks,"stopping a countdown after deadline caps logged time");
+        var sample=new WorkLog();
+        var morning=day.AddHours(10).ToUniversalTime();
+        var afternoon=day.AddHours(14).ToUniversalTime();
+        sample.Start(child,task,morning.Ticks);
+        sample.Stop(morning.AddMinutes(25).Ticks);
+        var review=new Item{Title="写报告初稿"};
+        sample.Start(review,null,afternoon.Ticks);
+        sample.Stop(afternoon.AddMinutes(75).Ticks);
+        state.Timing=sample;
+        Draw();UpdateLayout();
+        VisitDialog(ShowWorkTimeline,dialog=>{
+            dialog.UpdateLayout();
+            Assert(Parts<TextBlock>(dialog).Any(t=>t.Text=="上午")&&Parts<TextBlock>(dialog).Any(t=>t.Text=="下午"),
+                "the timeline shows morning and afternoon headings");
+            var bars=Parts<Grid>(dialog).Where(g=>g.Tag is WorkSlice).ToArray();
+            Assert(bars.Length==2&&bars[0].ActualWidth>0&&bars[1].ActualWidth>0&&
+                Math.Abs(bars[0].ColumnDefinitions[0].ActualWidth*3-bars[1].ColumnDefinitions[0].ActualWidth)<3,
+                "a 75-minute segment uses three times the bar length of a 25-minute segment across periods");
+            Assert(Parts<TextBlock>(dialog).Any(t=>t.Text=="01:40:00"),"the daily chart includes both periods");
+            Picture(dialog,"timeline-am-pm.png");
+        });
+        Close();
+    }
     static void Picture(FrameworkElement view,string file){
         view.UpdateLayout();
         var bmp=new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth*1.5),(int)Math.Ceiling(view.ActualHeight*1.5),144,144,PixelFormats.Pbgra32);
@@ -423,15 +568,15 @@ partial class PanelWindow {
         Assert(CountdownText(TimeSpan.FromMinutes(60))=="60:00"&&CountdownText(TimeSpan.FromSeconds(.1))=="00:01"&&
             CountdownText(TimeSpan.FromSeconds(-1))=="00:00","remaining-time formatting");
         state.Theme=7;Draw();Show();UpdateLayout();
-        var button=Parts<Button>(surface).Single(b=>(string)b.ToolTip=="倒计时");
+        var button=Parts<Button>(surface).Single(b=>Equals(b.ToolTip,"专注时间"));
         VisitDialog(()=>Tap(button),dialog=>{
-            Assert(dialog.Title=="倒计时","countdown opened from list");
+            Assert(dialog.Title=="专注时间","focus settings opened from list");
             var input=Parts<TextBox>(dialog).Single();
             foreach(var minutes in new[]{"25","45","60"}){
                 Tap(Parts<Button>(dialog).Single(b=>Equals(b.Content,minutes+" 分钟")));
                 Assert(input.Text==minutes,"preset "+minutes);
             }
-            var start=Parts<Button>(dialog).Single(b=>Equals(b.Content,"开始倒计时"));
+            var start=Parts<Button>(dialog).Single(b=>Equals(b.Content,"开始专注"));
             input.Text="0";Assert(!start.IsEnabled,"invalid custom duration blocked");
             input.Text="2";Assert(start.IsEnabled,"custom duration enabled");
             Picture(dialog,"countdown-settings.png");
@@ -447,7 +592,8 @@ partial class PanelWindow {
         Tap(pause);Assert(Equals(pause.ToolTip,"暂停"),"resume");
         popup.Close();Assert(IsVisible&&countdownWindow==null,"close restores panel");
         var shortDuration=TimeSpan.FromMilliseconds(1200);
-        StartCountdown(shortDuration);
+        var recorded=new Item{Title="专注校对"};
+        StartCountdown(shortDuration,recorded);
         popup=countdownWindow;
         var repeat=Parts<Button>(popup).Single(b=>Equals(b.Content,"再来一次"));
         var back=Parts<Button>(popup).Single(b=>Equals(b.Content,"返回清单"));
@@ -458,6 +604,8 @@ partial class PanelWindow {
             check.Start();Dispatcher.PushFrame(frame);
             Assert(!IsVisible&&repeat.IsVisible&&back.IsVisible&&
                 Parts<TextBlock>(popup).Any(t=>t.Text=="00:00"),"countdown completion actions");
+            Assert(state.Timing.Active==null&&state.Timing.History.Count==0,
+                "finished countdown shorter than one minute leaves no entry");
             if(round==0){
                 Picture(popup,"countdown-finished.png");
                 Tap(repeat);
@@ -635,9 +783,7 @@ partial class PanelWindow {
     }
     void Test(){
         File.WriteAllText("test.log","");
-#if LOW_MEMORY
         Assert(RenderOptions.ProcessRenderMode==System.Windows.Interop.RenderMode.SoftwareOnly,"low memory rendering mode");
-#endif
         var morning=DateTime.Today.AddHours(9);
         var later=morning.AddMinutes(1).AddSeconds(1);
         var scheduled=new Item{Title="定时测试",Due=Day(0),Time="09:01"};

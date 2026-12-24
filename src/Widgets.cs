@@ -177,18 +177,20 @@ partial class PanelWindow : Window {
         b=Btn(choices[index]+"  ﹀",()=>Choose(b,choices,k=>{b.Content=choices[k]+"  ﹀";change(k);}),ink,card);
         b.BorderBrush=line;b.Height=32;return b;
     }
-    Button DateButton(string value,Action<string> change,bool required=false){
+    Button DateButton(string value,Action<string> change,bool required=false,bool allowFuture=true){
         Button b=null;
         b=Btn(value==""?"选择日期":value,delegate{
             if(required)value=(string)b.Content;
             var date=value==""?(DateTime?)null:Item.Parse(value);
             var cal=new Calendar{
-                FirstDayOfWeek=DayOfWeek.Monday,DisplayDate=date??DateTime.Today,SelectedDate=date
+                FirstDayOfWeek=DayOfWeek.Monday,DisplayDate=date??DateTime.Today,SelectedDate=date,
+                DisplayDateEnd=allowFuture?(DateTime?)null:DateTime.Today
             };
             var pop=new Popup{PlacementTarget=b,Placement=PlacementMode.Bottom,StaysOpen=false,AllowsTransparency=true};
             Action<string> set=s=>{value=s;b.Content=s==""?"选择日期":s;pop.IsOpen=false;change(s);};
             cal.SelectedDatesChanged+=delegate{if(cal.SelectedDate!=null)set(Item.Day(cal.SelectedDate.Value));};
-            var row=Row(Btn("今天",()=>set(Item.Day(DateTime.Today)),red),Btn("明天",()=>set(Item.Day(DateTime.Today.AddDays(1))),red));
+            var row=Row(Btn("今天",()=>set(Item.Day(DateTime.Today)),red));
+            if(allowFuture)row.Children.Add(Btn("明天",()=>set(Item.Day(DateTime.Today.AddDays(1))),red));
             if(!required)row.Children.Add(Btn("清空",()=>set(""),muted));
             pop.Child=Box(Col(cal,row),card,6,8,true);pop.IsOpen=true;
         },ink,card,"选择日期，留空为无限期",f-1);
